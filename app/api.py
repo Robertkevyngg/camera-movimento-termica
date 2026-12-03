@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
@@ -250,14 +251,16 @@ def create_app(manager: CameraManager | None = None, api_token: str | None = Non
         )
 
     @app.get("/api/stream")
-    def video_stream(
+    async def video_stream(
         max_frames: int | None = Query(default=None, ge=1, le=10000),
     ) -> StreamingResponse:
-        def frame_generator() -> Iterator[bytes]:
+        async def frame_generator() -> AsyncIterator[bytes]:
             sent = 0
             while not app.state.shutting_down:
                 t0 = time.perf_counter()
-                jpeg_bytes = cam_manager.get_stream_jpeg(quality=80)
+                # A codificação/processamento do quadro é bloqueante; roda no
+                # executor para não travar o laço de eventos do servidor.
+                jpeg_bytes = await asyncio.to_thread(cam_manager.get_stream_jpeg, 80)
                 header = (
                     b"--frame\r\n"
                     b"Content-Type: image/jpeg\r\n"
@@ -268,7 +271,11 @@ def create_app(manager: CameraManager | None = None, api_token: str | None = Non
                 if max_frames is not None and sent >= max_frames:
                     break
                 elapsed = time.perf_counter() - t0
-                time.sleep(max(0.002, cam_manager.get_frame_interval_sec() - elapsed))
+                # Dormir de forma assíncrona libera a thread do pool de requisições
+                # enquanto o cliente segura o stream MJPEG.
+                await asyncio.sleep(
+                    max(0.002, cam_manager.get_frame_interval_sec() - elapsed)
+                )
 
         return StreamingResponse(
             frame_generator(),

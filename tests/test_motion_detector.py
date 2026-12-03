@@ -116,3 +116,18 @@ def test_motion_detector_rejects_invalid_frame():
     cfg = MotionConfig()
     with pytest.raises(ValueError, match="Quadro inválido"):
         detector.process(np.zeros((0, 0, 3), dtype=np.uint8), cfg)
+
+
+def test_bounding_boxes_are_clamped_to_frame_after_scaling():
+    detector = MotionDetector()
+    mask = np.zeros((10, 10), dtype=np.uint8)
+    mask[:] = 255
+
+    boxes = detector._extract_bounding_boxes(mask, min_area=1, factor=1.37, frame_size=(13, 12))
+
+    assert len(boxes) == 1
+    box = boxes[0]
+    assert box.x + box.w <= 13
+    assert box.y + box.h <= 12
+    assert box.center_x < 13
+    assert box.center_y < 12

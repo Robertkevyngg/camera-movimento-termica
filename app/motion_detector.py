@@ -98,7 +98,9 @@ class MotionDetector:
             self._last_raw_mask = raw_mask
 
         small_mask, active_area = self._apply_roi_mask(raw_mask, small_w, small_h, roi)
-        boxes = self._extract_bounding_boxes(small_mask, config.min_area, factor)
+        boxes = self._extract_bounding_boxes(
+            small_mask, config.min_area, factor, (width, height)
+        )
         filtered_mask = (
             small_mask
             if factor == 1.0
@@ -222,7 +224,11 @@ class MotionDetector:
         return roi_filtered, max(1, rw * rh)
 
     def _extract_bounding_boxes(
-        self, mask: np.ndarray, min_area: int, factor: float = 1.0
+        self,
+        mask: np.ndarray,
+        min_area: int,
+        factor: float = 1.0,
+        frame_size: tuple[int, int] | None = None,
     ) -> tuple[BoundingBox, ...]:
         """Extrai caixas da máscara de análise e as converte para a escala original."""
         contours, _ = cv2.findContours(
@@ -233,13 +239,21 @@ class MotionDetector:
             area = float(cv2.contourArea(contour)) * factor * factor
             if area < min_area:
                 continue
-            x, y, w, h = (round(v * factor) for v in cv2.boundingRect(contour))
+            x, y, w, h = (int(round(v * factor)) for v in cv2.boundingRect(contour))
+            if frame_size is not None:
+                # O arredondamento separado de posição e tamanho pode estourar a
+                # borda do quadro; limitar aqui evita caixas desenhadas fora da tela.
+                frame_w, frame_h = frame_size
+                x = min(max(0, x), max(0, frame_w - 1))
+                y = min(max(0, y), max(0, frame_h - 1))
+                w = max(1, min(w, frame_w - x))
+                h = max(1, min(h, frame_h - y))
             boxes.append(
                 BoundingBox(
-                    x=int(x),
-                    y=int(y),
-                    w=int(w),
-                    h=int(h),
+                    x=x,
+                    y=y,
+                    w=w,
+                    h=h,
                     area=round(area, 1),
                     center_x=int(x + w // 2),
                     center_y=int(y + h // 2),

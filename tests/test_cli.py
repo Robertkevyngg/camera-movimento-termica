@@ -1,5 +1,7 @@
 """Testes unitários para a interface de linha de comando (CLI) e benchmark."""
 
+import subprocess
+import sys
 from pathlib import Path
 
 import cv2
@@ -143,3 +145,36 @@ def test_cli_main_desktop_gui_and_server_modes(monkeypatch):
     # Com token, o log de acesso é desligado para não registrar a URL "?token=..."
     assert main(["--host", "0.0.0.0", "--port", "8765"]) == 0
     assert called["uvicorn"] is False
+
+
+def test_cli_network_mode_prints_loopback_url_for_wildcard_host(monkeypatch, capsys):
+    monkeypatch.setattr(uvicorn, "run", lambda *args, **kwargs: None)
+
+    assert main(["--host", "0.0.0.0", "--port", "8765"]) == 0
+
+    captured = capsys.readouterr().out
+    assert "http://127.0.0.1:8765/?token=" in captured
+    assert "http://0.0.0.0" not in captured
+
+
+def test_cli_import_does_not_load_tkinter():
+    project_root = Path(__file__).resolve().parent.parent
+    result = subprocess.run(
+        [sys.executable, "-c", "import sys, app.cli; print('tkinter' in sys.modules)"],
+        cwd=project_root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == "False"
+
+
+def test_cli_app_mode_reports_missing_tkinter(monkeypatch, capsys):
+    def missing_tkinter(*_args, **_kwargs):
+        raise ImportError("No module named '_tkinter'", name="_tkinter")
+
+    monkeypatch.setattr(cli_mod, "run_native_app", missing_tkinter)
+
+    assert main(["--app", "--max-frames", "1"]) == 1
+    captured = capsys.readouterr()
+    assert "Tkinter não está disponível" in captured.err

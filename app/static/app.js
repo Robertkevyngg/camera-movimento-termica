@@ -4,11 +4,25 @@
   const el = (id) => document.getElementById(id);
 
   async function apiRequest(path, options = {}) {
-    const res = await fetch(path, {
-      headers: { "Content-Type": "application/json" },
-      ...options,
-    });
-    return res.json();
+    try {
+      const res = await fetch(path, {
+        headers: { "Content-Type": "application/json" },
+        ...options,
+      });
+      const payload = await res.json().catch(() => null);
+      if (!res.ok) {
+        return {
+          success: false,
+          data: null,
+          error: (payload && payload.error) || `HTTP ${res.status}`,
+        };
+      }
+      return payload || { success: false, data: null, error: "Resposta inválida do servidor" };
+    } catch (err) {
+      // Falha de rede/servidor: os chamadores tratam como um envelope de erro,
+      // em vez de deixar uma promise rejeitada sem tratamento.
+      return { success: false, data: null, error: String(err) };
+    }
   }
 
   async function patchConfig(patch) {
@@ -334,7 +348,11 @@
     bindEvents();
     const cfgRes = await apiRequest("/api/config");
     if (cfgRes.success && cfgRes.data) {
-      syncControlsFromConfig(cfgRes.data);
+      try {
+        syncControlsFromConfig(cfgRes.data);
+      } catch (_err) {
+        // Controle ausente no HTML não deve impedir o restante do painel.
+      }
     }
     await refreshTelemetryAndEvents();
     setInterval(() => {

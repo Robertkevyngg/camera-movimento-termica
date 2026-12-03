@@ -18,7 +18,6 @@ import uvicorn
 from app.api import create_app
 from app.camera_manager import CameraManager
 from app.config import LITE_MODE_PATCH, RESOLUTION_PRESETS, SystemConfig
-from app.desktop_app import run_native_app
 from app.persistence import (
     CONFIG_FILE_NAME,
     RECORDINGS_DIR_NAME,
@@ -259,6 +258,17 @@ def run_benchmark(
         manager.close()
 
 
+def run_native_app(*args: Any, **kwargs: Any) -> int:
+    """Abre o aplicativo Desktop importando o Tkinter apenas quando necessário.
+
+    O import tardio mantém o painel Web funcional em ambientes sem Tkinter
+    (servidores, contêineres e instalações mínimas de Python).
+    """
+    from app.desktop_app import run_native_app as launch_native_app
+
+    return launch_native_app(*args, **kwargs)
+
+
 def run_desktop_gui(
     config: SystemConfig, max_frames: int | None = None
 ) -> None:
@@ -368,6 +378,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         except RuntimeError as exc:
             print(f"Erro ao iniciar aplicativo desktop: {exc}", file=sys.stderr)
             return 1
+        except ImportError as exc:
+            if exc.name not in {"tkinter", "_tkinter"}:
+                raise
+            print(
+                "Tkinter não está disponível neste ambiente; "
+                "use o painel Web (python main.py) ou instale o pacote python3-tk.",
+                file=sys.stderr,
+            )
+            return 1
         return 0
 
     if args.desktop_gui:
@@ -380,9 +399,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     manager = CameraManager(cfg, event_sink=event_sink, recordings_dir=recordings_dir)
     api_token = resolve_api_token(args)
     if api_token and not (args.api_token or os.environ.get(API_TOKEN_ENV)):
+        # 0.0.0.0/:: são endereços de escuta, não de destino: mostrar um deles
+        # na URL confunde quem tenta abrir o painel.
+        browse_host = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host
         print(
             "Painel acessível pela rede: acesso protegido por token gerado.\n"
-            f"  Abra: http://{args.host}:{args.port}/?token={api_token}",
+            f"  Neste computador: http://{browse_host}:{args.port}/?token={api_token}",
             flush=True,
         )
     fastapi_app = create_app(manager, api_token=api_token)

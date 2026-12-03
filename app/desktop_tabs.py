@@ -61,9 +61,15 @@ def build_fps_and_speed_controls(ui: DesktopControls, parent: tk.Frame) -> None:
     fps_hdr.pack(fill=tk.X)
     tk.Label(fps_hdr, text="Taxa de Quadros da Câmera (FPS):", bg=BG_CARD, fg=FG_MUTED).pack(side=tk.LEFT)
     tk.Label(fps_hdr, textvariable=ui.fps_label_var, bg=BG_CARD, fg="#38bdf8", font=("DejaVu Sans", 9, "bold")).pack(side=tk.RIGHT)
-    tk.Scale(
-        parent, from_=1, to=60, orient=tk.HORIZONTAL, variable=ui.fps_var, showvalue=False, bg=BG_CARD, fg=FG_PRIMARY, highlightthickness=0, troughcolor=BG_INPUT, command=lambda val: ui.set_fps(int(float(val)))
-    ).pack(fill=tk.X, pady=(2, 6))
+    # O comando do Scale dispara a cada movimento; reconfigurar a câmera 60 vezes
+    # durante um arrasto trava a interface. O label acompanha ao vivo e o valor
+    # só é aplicado quando o usuário solta o controle (mouse ou teclado).
+    fps_scale = tk.Scale(
+        parent, from_=1, to=60, orient=tk.HORIZONTAL, variable=ui.fps_var, showvalue=False, bg=BG_CARD, fg=FG_PRIMARY, highlightthickness=0, troughcolor=BG_INPUT, command=lambda val: ui.fps_label_var.set(f"{int(float(val))} FPS")
+    )
+    fps_scale.pack(fill=tk.X, pady=(2, 6))
+    fps_scale.bind("<ButtonRelease-1>", lambda _e: ui.set_fps(int(ui.fps_var.get())))
+    fps_scale.bind("<KeyRelease>", lambda _e: ui.set_fps(int(ui.fps_var.get())))
 
     chips = tk.Frame(parent, bg=BG_CARD)
     chips.pack(fill=tk.X, pady=(0, 10))
@@ -108,9 +114,13 @@ def build_thermal_tab(ui: DesktopControls, parent: tk.Frame) -> None:
     kin_hdr.pack(fill=tk.X)
     tk.Label(kin_hdr, text="Calor Gerado pelos Movimentos:", bg=BG_CARD, fg=FG_MUTED).pack(side=tk.LEFT)
     tk.Label(kin_hdr, textvariable=ui.kinetic_label_var, bg=BG_CARD, fg=FG_PRIMARY).pack(side=tk.RIGHT)
-    tk.Scale(
-        parent, from_=0, to=100, orient=tk.HORIZONTAL, variable=ui.kinetic_heat_var, showvalue=False, bg=BG_CARD, fg=FG_PRIMARY, highlightthickness=0, troughcolor=BG_INPUT, command=lambda _v: ui.apply_thermal_settings()
-    ).pack(fill=tk.X, pady=(2, 8))
+    # Mesmo padrão do FPS: pré-visualiza no label e aplica ao soltar o slider.
+    kin_scale = tk.Scale(
+        parent, from_=0, to=100, orient=tk.HORIZONTAL, variable=ui.kinetic_heat_var, showvalue=False, bg=BG_CARD, fg=FG_PRIMARY, highlightthickness=0, troughcolor=BG_INPUT, command=lambda val: ui.kinetic_label_var.set(f"{int(float(val))}%")
+    )
+    kin_scale.pack(fill=tk.X, pady=(2, 8))
+    kin_scale.bind("<ButtonRelease-1>", lambda _e: ui.apply_thermal_settings())
+    kin_scale.bind("<KeyRelease>", lambda _e: ui.apply_thermal_settings())
 
     for text, var in [
         ("Exibir Miras Hotspot / Coldspot", ui.show_hotspots_var),
@@ -131,9 +141,14 @@ def build_motion_tab(ui: DesktopControls, parent: tk.Frame) -> None:
     sens_hdr.pack(fill=tk.X)
     tk.Label(sens_hdr, text="Sensibilidade aos Movimentos:", bg=BG_CARD, fg=FG_MUTED).pack(side=tk.LEFT)
     tk.Label(sens_hdr, textvariable=ui.sensitivity_label_var, bg=BG_CARD, fg=FG_PRIMARY).pack(side=tk.RIGHT)
-    tk.Scale(
-        parent, from_=1, to=100, orient=tk.HORIZONTAL, variable=ui.sensitivity_var, showvalue=False, bg=BG_CARD, fg=FG_PRIMARY, highlightthickness=0, troughcolor=BG_INPUT, command=lambda _v: ui.apply_motion_settings()
-    ).pack(fill=tk.X, pady=(2, 10))
+    # Arrastar a sensibilidade recria o modelo de fundo a cada passo; aplicar
+    # apenas ao soltar mantém a detecção estável durante o ajuste.
+    sens_scale = tk.Scale(
+        parent, from_=1, to=100, orient=tk.HORIZONTAL, variable=ui.sensitivity_var, showvalue=False, bg=BG_CARD, fg=FG_PRIMARY, highlightthickness=0, troughcolor=BG_INPUT, command=lambda val: ui.sensitivity_label_var.set(f"{int(float(val))}%")
+    )
+    sens_scale.pack(fill=tk.X, pady=(2, 10))
+    sens_scale.bind("<ButtonRelease-1>", lambda _e: ui.apply_motion_settings())
+    sens_scale.bind("<KeyRelease>", lambda _e: ui.apply_motion_settings())
 
     m_grid = tk.Frame(parent, bg=BG_CARD)
     m_grid.pack(fill=tk.X, pady=(0, 8))

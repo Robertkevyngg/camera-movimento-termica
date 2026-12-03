@@ -131,7 +131,7 @@ class HudRenderer:
             color = (50, 230, 90) if idx > 1 else (40, 255, 140)
             cv2.rectangle(canvas, (x0, y0), (x1, y1), color, 2)
             cv2.circle(canvas, (box.center_x, box.center_y), 3, (0, 255, 255), -1)
-            label = f"MOV #{idx} ({int(box.area)}px2)"
+            label = f"MOV #{idx} ({int(box.area)}px)"
             cv2.putText(
                 canvas,
                 label,
