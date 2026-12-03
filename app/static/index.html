@@ -92,9 +92,21 @@
       <div class="card events-card">
         <div class="card-header">
           <h2>Registro de Eventos e Alarmes da Planta</h2>
-          <button id="btn-clear-events" type="button" class="btn btn-sm btn-secondary">Limpar Histórico</button>
+          <div class="card-actions">
+            <a id="btn-export-events" class="btn btn-sm btn-secondary" href="/api/events/export.csv" download="eventos-visao-industrial.csv">Exportar CSV</a>
+            <button id="btn-clear-events" type="button" class="btn btn-sm btn-secondary">Limpar Histórico</button>
+          </div>
         </div>
         <div id="events-list" class="events-list"></div>
+      </div>
+
+      <!-- Gravações dos Eventos de Movimento -->
+      <div class="card recordings-card">
+        <div class="card-header">
+          <h2>Gravações de Movimento</h2>
+          <button id="btn-refresh-recordings" type="button" class="btn btn-sm btn-secondary">Atualizar</button>
+        </div>
+        <div id="recordings-list" class="recordings-list"></div>
       </div>
     </section>
 

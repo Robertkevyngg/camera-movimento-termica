@@ -130,7 +130,9 @@
 
   const SEVERITY_CLASSES = ["NORMAL", "ATENCAO", "CRITICO"];
   const POLL_INTERVAL_MS = 1000;
+  const RECORDINGS_POLL_INTERVAL_MS = 5000;
   let lastEventsSignature = null;
+  let lastRecordingsSignature = null;
 
   function buildEventRow(ev) {
     const row = document.createElement("div");
@@ -169,6 +171,124 @@
     container.replaceChildren(...visible.map(buildEventRow));
   }
 
+  function formatBytes(total) {
+    if (!Number.isFinite(total) || total < 0) return "—";
+    if (total < 1024) return `${total} B`;
+    const units = ["KB", "MB", "GB", "TB"];
+    let value = total / 1024;
+    let unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+      value /= 1024;
+      unit += 1;
+    }
+    return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unit]}`;
+  }
+
+  function recordingUrl(path, download = false) {
+    const encoded = String(path).split("/").map(encodeURIComponent).join("/");
+    return `/api/recordings/${encoded}${download ? "?download=true" : ""}`;
+  }
+
+  function recordingEmptyHint(message) {
+    const empty = document.createElement("div");
+    empty.className = "recording-item recording-empty";
+    const text = document.createElement("span");
+    text.textContent = message;
+    empty.append(text);
+    return empty;
+  }
+
+  function buildRecordingRow(rec) {
+    const row = document.createElement("div");
+    row.className = "recording-item";
+
+    const info = document.createElement("div");
+    info.className = "recording-info";
+    const name = document.createElement("strong");
+    name.textContent = rec.name;
+    name.title = rec.path;
+    const meta = document.createElement("span");
+    meta.className = "recording-meta-text";
+    const moment = new Date(rec.modified_iso);
+    const when = Number.isNaN(moment.getTime())
+      ? rec.modified_iso
+      : moment.toLocaleString("pt-BR");
+    meta.textContent = `${when} • ${formatBytes(rec.size_bytes)}`;
+    info.append(name, meta);
+
+    const actions = document.createElement("div");
+    actions.className = "recording-actions";
+
+    const openLink = document.createElement("a");
+    openLink.className = "btn btn-sm btn-secondary";
+    openLink.textContent = "Abrir";
+    openLink.href = recordingUrl(rec.path);
+    openLink.target = "_blank";
+    openLink.rel = "noopener";
+    actions.append(openLink);
+
+    const download = document.createElement("a");
+    download.className = "btn btn-sm btn-secondary";
+    download.textContent = "Baixar";
+    download.href = recordingUrl(rec.path, true);
+    download.setAttribute("download", rec.name);
+    actions.append(download);
+
+    if (rec.timings_path) {
+      const timings = document.createElement("a");
+      timings.className = "btn btn-sm btn-secondary";
+      timings.textContent = "Tempos CSV";
+      timings.href = recordingUrl(rec.timings_path, true);
+      timings.setAttribute("download", "");
+      actions.append(timings);
+    }
+
+    row.append(info, actions);
+    return row;
+  }
+
+  function renderRecordings(payload) {
+    const container = el("recordings-list");
+    if (!container) return;
+    const items = (payload && payload.items) || [];
+    if (!payload || !payload.available) {
+      if (lastRecordingsSignature === "unavailable") return;
+      lastRecordingsSignature = "unavailable";
+      container.replaceChildren(
+        recordingEmptyHint(
+          "Galeria indisponível: inicie o servidor com uma pasta de gravações."
+        )
+      );
+      return;
+    }
+    if (items.length === 0) {
+      const signature = `empty:${Boolean(payload.recording_enabled)}`;
+      if (lastRecordingsSignature === signature) return;
+      lastRecordingsSignature = signature;
+      container.replaceChildren(
+        recordingEmptyHint(
+          payload.recording_enabled
+            ? "Nenhuma gravação encontrada ainda."
+            : "Ative 'Gravar Vídeo dos Movimentos' e use a câmera física para gravar eventos."
+        )
+      );
+      return;
+    }
+    const signature = items
+      .map((rec) => `${rec.path}:${rec.size_bytes}:${rec.modified_iso}`)
+      .join(",");
+    if (signature === lastRecordingsSignature) return;
+    lastRecordingsSignature = signature;
+    container.replaceChildren(...items.map(buildRecordingRow));
+  }
+
+  async function refreshRecordings() {
+    const res = await apiRequest("/api/recordings?limit=30");
+    if (res.success) {
+      renderRecordings(res.data);
+    }
+  }
+
   function bindEvents() {
     document.querySelectorAll(".mode-tab").forEach((tab) => {
       tab.addEventListener("click", () => patchConfig({ vision_mode: tab.dataset.mode }));
@@ -202,9 +322,10 @@
     }
 
     if (el("ctrl-record")) {
-      el("ctrl-record").addEventListener("change", (e) =>
-        patchConfig({ record_events: e.target.checked })
-      );
+      el("ctrl-record").addEventListener("change", async (e) => {
+        await patchConfig({ record_events: e.target.checked });
+        refreshRecordings();
+      });
     }
     if (el("ctrl-mirror")) {
       el("ctrl-mirror").addEventListener("change", (e) =>
@@ -221,6 +342,10 @@
       await apiRequest("/api/events", { method: "DELETE" });
       refreshTelemetryAndEvents();
     });
+
+    if (el("btn-refresh-recordings")) {
+      el("btn-refresh-recordings").addEventListener("click", refreshRecordings);
+    }
 
     el("ctrl-source").addEventListener("change", (e) => patchConfig({ source: e.target.value }));
     el("ctrl-camera-index").addEventListener("change", (e) =>
@@ -355,12 +480,18 @@
       }
     }
     await refreshTelemetryAndEvents();
+    await refreshRecordings();
     setInterval(() => {
       // Aba em segundo plano não precisa consultar o servidor.
       if (!document.hidden) {
         refreshTelemetryAndEvents();
       }
     }, POLL_INTERVAL_MS);
+    setInterval(() => {
+      if (!document.hidden) {
+        refreshRecordings();
+      }
+    }, RECORDINGS_POLL_INTERVAL_MS);
   }
 
   document.addEventListener("DOMContentLoaded", init);

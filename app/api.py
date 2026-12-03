@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import csv
 import hmac
+import io
+import json
+import mimetypes
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlsplit
@@ -45,6 +50,17 @@ def _err_response(message: str, status_code: int = 422) -> JSONResponse:
         status_code=status_code,
         content={"success": False, "data": None, "error": message},
     )
+
+
+def _format_local_timestamp(iso_timestamp: str) -> str:
+    """Converte o ISO em UTC dos eventos para data/hora local legível no CSV."""
+    try:
+        moment = datetime.fromisoformat(iso_timestamp)
+    except ValueError:
+        return iso_timestamp
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return moment.astimezone().strftime("%d/%m/%Y %H:%M:%S")
 
 
 def _token_matches(candidate: str | None, expected: bytes) -> bool:
@@ -233,10 +249,79 @@ def create_app(manager: CameraManager | None = None, api_token: str | None = Non
         items = [ev.model_dump() for ev in cam_manager.get_events(limit=limit)]
         return _ok_envelope({"items": items, "total": len(items), "limit": limit})
 
+    @app.get("/api/events/export.csv", response_model=None)
+    def export_events_csv(
+        limit: int = Query(default=200, ge=1, le=200),
+    ) -> Response:
+        # Ordem cronológica (mais antigo primeiro) e ";" para abrir direto no
+        # Excel em português; o BOM preserva os acentos.
+        events = list(reversed(cam_manager.get_events(limit=limit)))
+        buffer = io.StringIO()
+        writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
+        writer.writerow(
+            ["id", "data_hora", "categoria", "severidade", "mensagem", "detalhes"]
+        )
+        for ev in events:
+            writer.writerow(
+                [
+                    ev.id,
+                    _format_local_timestamp(ev.timestamp_iso),
+                    ev.category,
+                    ev.severity,
+                    ev.message,
+                    json.dumps(ev.details, ensure_ascii=False, default=str),
+                ]
+            )
+        content = "\ufeff" + buffer.getvalue()
+        return Response(
+            content=content.encode("utf-8"),
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": 'attachment; filename="eventos-visao-industrial.csv"',
+                "Cache-Control": "no-store",
+            },
+        )
+
     @app.delete("/api/events")
     def delete_events() -> dict[str, Any]:
         cam_manager.clear_events()
         return _ok_envelope({"cleared": True})
+
+    @app.get("/api/recordings")
+    def get_recordings(
+        limit: int = Query(default=50, ge=1, le=200),
+    ) -> dict[str, Any]:
+        items = cam_manager.list_recordings(limit=limit)
+        cfg = cam_manager.get_config()
+        return _ok_envelope(
+            {
+                "items": items,
+                "total": len(items),
+                "limit": limit,
+                "available": cam_manager.recordings_available(),
+                "recording_enabled": bool(cfg.record_events),
+            }
+        )
+
+    @app.get("/api/recordings/{recording_path:path}", response_model=None)
+    def get_recording(
+        recording_path: str,
+        download: bool = Query(default=False),
+    ) -> Response:
+        path = cam_manager.resolve_recording(recording_path)
+        if path is None:
+            return _err_response("Gravação não encontrada", status_code=404)
+        media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        is_csv = path.suffix.lower() == ".csv"
+        # O CSV de tempos é sempre baixado; vídeos abrem no navegador, salvo
+        # quando o cliente pede explicitamente o download.
+        return FileResponse(
+            path,
+            media_type=media_type,
+            filename=path.name,
+            content_disposition_type="attachment" if download or is_csv else "inline",
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.get("/api/snapshot")
     def get_snapshot() -> Response:

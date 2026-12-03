@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
 from typing import Any, Literal
+from urllib.parse import quote
 
 import cv2
 import numpy as np
@@ -41,6 +42,10 @@ from app.thermal_simulator import ThermalResult, ThermalSimulator
 logger = logging.getLogger(__name__)
 
 MAX_EVENT_LOGS = 200
+# Vídeos e arquivos auxiliares que a galeria do painel Web pode listar/entregar.
+RECORDING_VIDEO_SUFFIXES = frozenset({".mp4", ".avi"})
+RECORDING_FILE_SUFFIXES = RECORDING_VIDEO_SUFFIXES | {".csv"}
+MAX_RECORDINGS_SCAN = 5000
 FPS_WINDOW_SIZE = 30
 SYNC_RETRY_INTERVAL_SEC = 0.5
 # Tolerância para a câmera entregar o primeiro quadro após (re)abrir. Nesse
@@ -352,6 +357,94 @@ class CameraManager:
         """Limpa o histórico de eventos."""
         with self._lock:
             self._events.clear()
+
+    def recordings_available(self) -> bool:
+        """True quando o gerenciador foi criado com uma pasta de gravações."""
+        with self._lock:
+            return self._recordings_dir is not None
+
+    def list_recordings(self, limit: int = 50) -> list[dict[str, Any]]:
+        """Lista os vídeos gravados, do mais recente para o mais antigo.
+
+        Percorre as subpastas por data criadas pelo gravador e devolve apenas
+        metadados leves; a entrega do arquivo fica em `resolve_recording`.
+        """
+        with self._lock:
+            directory = self._recordings_dir
+        if directory is None or not directory.is_dir():
+            return []
+
+        limit = max(1, int(limit))
+        found: list[tuple[float, dict[str, Any]]] = []
+        try:
+            candidates = directory.rglob("*")
+            for scanned, path in enumerate(candidates, 1):
+                if scanned > MAX_RECORDINGS_SCAN:
+                    break
+                if not path.is_file() or path.suffix.lower() not in RECORDING_VIDEO_SUFFIXES:
+                    continue
+                if path.is_symlink():
+                    # A galeria só mostra arquivos reais criados pelo gravador.
+                    continue
+                try:
+                    stat = path.stat()
+                except OSError:
+                    continue
+                rel_path = path.relative_to(directory).as_posix()
+                timings = path.with_name(path.stem + "_tempos.csv")
+                found.append(
+                    (
+                        stat.st_mtime,
+                        {
+                            "name": path.name,
+                            "path": rel_path,
+                            "url": "/api/recordings/"
+                            + quote(rel_path, safe="/"),
+                            "size_bytes": stat.st_size,
+                            "modified_iso": datetime.fromtimestamp(
+                                stat.st_mtime, UTC
+                            ).isoformat(),
+                            "timings_path": (
+                                timings.relative_to(directory).as_posix()
+                                if timings.is_file()
+                                else None
+                            ),
+                        },
+                    )
+                )
+        except OSError:
+            logger.warning("Não foi possível listar as gravações em %s", directory)
+            return []
+
+        found.sort(key=lambda item: item[0], reverse=True)
+        return [item for _, item in found[:limit]]
+
+    def resolve_recording(self, relative_path: str) -> Path | None:
+        """Resolve um arquivo dentro da pasta de gravações, bloqueando traversal.
+
+        Devolve None para caminhos fora da pasta, extensões não permitidas ou
+        arquivos inexistentes.
+        """
+        with self._lock:
+            directory = self._recordings_dir
+        if directory is None:
+            return None
+
+        rel_path = (relative_path or "").strip().replace("\\", "/").lstrip("/")
+        if not rel_path or "\x00" in rel_path:
+            return None
+        try:
+            base = directory.resolve()
+            candidate = (base / rel_path).resolve()
+            candidate.relative_to(base)
+        except (OSError, ValueError):
+            return None
+        if (
+            candidate.suffix.lower() not in RECORDING_FILE_SUFFIXES
+            or not candidate.is_file()
+        ):
+            return None
+        return candidate
 
     @staticmethod
     def get_camera_device_label(camera_index: int = 0) -> str:

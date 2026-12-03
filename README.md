@@ -42,7 +42,7 @@ Sistema de visão computacional em Python projetado para operar **localmente** u
    - Controle dinâmico de taxa de quadros de **1 a 60 FPS** com sincronização temporal precisa.
    - Acima de 30 FPS a câmera é pedida a **60 FPS de verdade** (ex.: Logitech StreamCam/Brio em 1080p60).
 
-6. **Gravação em Vídeo dos Movimentos (tempo real, até 1080p a 60 FPS)**:
+5. **Gravação em Vídeo dos Movimentos (tempo real, até 1080p a 60 FPS)**:
    - Ligue com `--record`, ou na opção *Gravar Vídeo dos Movimentos* do app desktop e do painel web.
    - Cada evento de movimento vira um vídeo que começa **2 s antes** do movimento e termina **3 s depois**
      (`record_pre_sec` / `record_post_sec`). A thread de captura entrega **todos** os quadros à gravação,
@@ -55,11 +55,18 @@ Sistema de visão computacional em Python projetado para operar **localmente** u
    - Os vídeos ficam na subpasta `gravacoes` da pasta de dados (ou em `--recordings-dir`). A telemetria
      mostra o FPS real da câmera, `● REC` durante a gravação e quadros perdidos, se houver.
 
-7. **4 Modos de Visão**:
+6. **4 Modos de Visão**:
    - `normal`: Vídeo RGB original com caixas e rastreamento de movimento.
    - `thermal`: Visão termográfica simulada completa.
    - `hybrid`: Fusão termo-óptica (imagem real translúcida sobreposta ao mapa térmico com contornos destacados).
    - `motion_mask`: Máscara binária de primeiro plano isolando o que está em movimento.
+
+7. **Galeria de Gravações e Exportação CSV no Painel Web**:
+   - Lista os vídeos de movimento gravados, do mais recente para o mais antigo, com data,
+     tamanho e acesso ao CSV de tempos de cada vídeo.
+   - Abre o vídeo no navegador ou baixa o arquivo (`?download=true`).
+   - Exporta o histórico de eventos em memória (até 200 eventos) em CSV compatível
+     com o Excel em português (separador `;` e acentuação preservada).
 
 ---
 
@@ -165,6 +172,9 @@ python main.py --host 127.0.0.1 --port 8000
 ```
 Acesse no seu navegador: **http://127.0.0.1:8000**
 
+O painel inclui a galeria das gravações de movimento (com reprodução/download do vídeo
+e do CSV de tempos) e o botão **Exportar CSV** do histórico de eventos.
+
 ---
 
 #### Acesso pela rede
@@ -194,7 +204,7 @@ python main.py --desktop-gui --resolution 640x480 --fps 30 --mode thermal
 
 ## 🧪 Testes Automatizados
 
-O projeto conta com uma suíte de 79 testes automatizados cobrindo API, CLI, app desktop, simulador térmico e detector de movimento:
+O projeto conta com uma suíte de 142 testes automatizados cobrindo API, CLI, app desktop, simulador térmico, detector de movimento, galeria de gravações e exportação CSV:
 
 ```bash
 pytest --cov=app --cov-report=term-missing -v

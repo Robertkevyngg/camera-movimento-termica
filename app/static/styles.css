@@ -296,11 +296,19 @@ body {
 }
 
 .control-card h2,
-.events-card h2 {
+.events-card h2,
+.recordings-card h2 {
   font-size: 0.96rem;
   font-weight: 700;
   color: var(--accent);
   margin-bottom: 12px;
+}
+
+.card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .form-row {
@@ -411,4 +419,67 @@ input[type="range"] {
   font-size: 0.74rem;
   color: var(--text-secondary);
   white-space: nowrap;
+}
+
+.recordings-list {
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.recording-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: #0e141c;
+  border-left: 3px solid var(--ok-color);
+  font-size: 0.8rem;
+  gap: 10px;
+}
+
+.recording-item.recording-empty {
+  border-left-color: var(--text-secondary);
+  color: var(--text-secondary);
+}
+
+.recording-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.recording-info strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recording-meta-text {
+  font-family: monospace;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.recording-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 620px) {
+  .recording-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .recording-actions {
+    justify-content: flex-end;
+  }
 }
